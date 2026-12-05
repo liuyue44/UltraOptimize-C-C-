@@ -8,8 +8,8 @@
 
 - **主入口**：[SKILL.md](ultraoptimize/SKILL.md) 与 [英文安装说明](ultraoptimize/README.md)
 - **零依赖双运行时工具（`ultraoptimize/scripts/`）**
-  - [uopt.py](ultraoptimize/scripts/uopt.py)：单文件 Python 标准库 CLI（`probe | bench | elf | asm | pareto`），支持 `< 20 ms` 启动噪声防呆、ELF32/64 与 PE 段表及软双精度扫描、汇编病理统计，并内置基于 **`Epsilon Dominance`**（`--epsilon` 噪声死区 + `--primary` 主目标决胜）的多格式 `Pareto Optimal` 筛选器（原生支持 `Google Benchmark`、`Criterion`、`go test -bench`）。
-  - [probe_target.sh](ultraoptimize/scripts/probe_target.sh)：纯 POSIX `/bin/sh` 板端通用探测脚本，兼容无 Python 的精简 BusyBox / Buildroot / Yocto / OpenWrt 开发板。
+  - [uopt.py](ultraoptimize/scripts/uopt.py)：单文件 Python 标准库 CLI（`probe | bench | elf | asm | pareto`，五子命令统一支持 `--format {markdown,json}` 与 `--out`），支持 `< 20 ms` 启动噪声防呆、守护进程/HIL 前置切换钩子（`--pre-baseline` / `--pre-candidate`）与内禀计时提取（`--metric-regex`）、ELF32/64、PE、Mach-O 段表与软双精度/软除法扫描、按 ELF `e_machine` 自动匹配交叉反汇编与 `nm -S` 符号区间毫秒级反汇编（含 ARMv7 NEON / Thumb-2 / AArch64 / x86 / RISC-V），并内置基于 **`Epsilon Dominance`** 与复杂度风险溢价的多格式 `Pareto Optimal` 筛选器。
+  - [probe_target.sh](ultraoptimize/scripts/probe_target.sh)：纯 POSIX `/bin/sh` 板端通用探测脚本（含 `usbfs_memory_mb`、`rmem_max`/`wmem_max` 缓冲上限、`devfreq` 与防 CRLF SSH 管道提示），兼容无 Python 的精简 BusyBox / Buildroot / Yocto / OpenWrt 开发板。
 - **8 份高密度正交参考剧本（`ultraoptimize/references/`）**
   - 契约与分诊：[measurement-contract.md](ultraoptimize/references/measurement-contract.md)（Amdahl 上限、Speed-of-Light / `CPE` 物理停手判据、自适应 `Input Envelope`、`Pinned Baseline Gate`、使能耦合变换与 `Epsilon Dominance`）、[bottleneck-and-isa-triage.md](ultraoptimize/references/bottleneck-and-isa-triage.md)（含 I-Cache 膨胀与忙轮询热衰减防坑）
   - 多语言与汇编反推：[c-cpp-playbook.md](ultraoptimize/references/c-cpp-playbook.md)、[rust-playbook.md](ultraoptimize/references/rust-playbook.md)、[go-playbook.md](ultraoptimize/references/go-playbook.md)、[asm-register-feedback-playbook.md](ultraoptimize/references/asm-register-feedback-playbook.md)

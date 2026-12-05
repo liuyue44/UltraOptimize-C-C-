@@ -27,8 +27,8 @@ Primary objective, --epsilon deadband & complexity risk margin:
 
 ## 3. Mechanism-to-metric coherence & side-effect gates
 
-1. **Probe overhead & causal coherence:** Measure instrumentation overhead first so tracing never dominates the loop. Confirm **mechanism-to-metric coherence**: an allocation fix must drop `allocs/op`; a locality fix must drop `cache-misses`; a SIMD fix must raise vector ops and drop total `insns`. Wall-time drops without matching physical counter movement indicate environmental drift or a silent logic bug!
-2. **Subprocess vs native harnesses:** Use `uopt.py bench` (**ABBA** order, optional `--elements` / `--bytes-moved` for automatic `ns/elem` and `GB/s`) for `>= 20 ms` runs; use native harnesses (`Google Benchmark`, `Criterion`, `go test -bench`) for `< 20 ms` kernels and feed `uopt.py pareto`.
+1. **Probe overhead, stimulus isolation & causal coherence:** Measure instrumentation overhead first, and **pre-generate `Synthetic`/`Replay` inputs outside the timed window**—never let RNG/signal synthesis (which can consume >95% of wall time!) or client SSH/HTTP connection setup mask a real kernel speedup as `NOISE`. Confirm **mechanism-to-metric coherence**: an allocation fix must drop `allocs/op`; a locality fix must drop `cache-misses`; a SIMD fix must raise vector ops and drop total `insns`. Wall-time drops without matching physical counter movement indicate environmental drift or a silent logic bug!
+2. **Subprocess, daemon/HIL hooks & native harnesses:** Use `uopt.py bench` (**ABBA** order, `--elements`/`--bytes-moved` for `ns/elem` and `GB/s`, `--pre-baseline`/`--pre-candidate` for untimed daemon/sysctl switching, and `--metric-regex` to extract intrinsic server/device `ms` free of client spawn/SSH overhead); use native harnesses (`Google Benchmark`, `Criterion`, `go test -bench`) for `< 20 ms` in-process kernels and feed `uopt.py pareto`.
 3. **Macro side-effects:** Guard against **L1 I-Cache code bloat** (over-unrolling/inlining) and **busy-spin thermal throttling / power spikes** on passive-cooled boards.
 
 ## 4. `Epsilon Dominance` & complexity-adjusted risk margin

@@ -4,7 +4,7 @@
 # Usage:
 #   sh probe_target.sh              # Markdown summary
 #   sh probe_target.sh --json       # JSON output
-#   ssh user@board 'sh -s -- --json' < probe_target.sh
+#   ssh user@board "tr -d '\r' | sh -s -- --json" < probe_target.sh
 
 set -eu
 
@@ -57,6 +57,13 @@ elif uname -v 2>/dev/null | grep -qi 'PREEMPT_RT'; then
 fi
 ISOLATED_CPUS="$(read_first_line /sys/devices/system/cpu/isolated)"
 
+TOOLS=""
+for t in gcc clang rustc go perf cyclictest taskset chrt renice sysctl v4l2-ctl iio_info objdump llvm-objdump; do
+    if command -v "$t" >/dev/null 2>&1; then
+        TOOLS="${TOOLS:+$TOOLS, }$t"
+    fi
+done
+
 WARNINGS=""
 add_warn() {
     if [ -z "$WARNINGS" ]; then
@@ -90,7 +97,11 @@ for pol in /sys/devices/system/cpu/cpufreq/policy*; do
     fi
 done
 if [ "$ASYMMETRIC" = "yes" ]; then
-    add_warn "Asymmetric CPU clusters detected; pin benchmark/RT threads via taskset"
+    if command -v taskset >/dev/null 2>&1; then
+        add_warn "Asymmetric CPU clusters detected; pin benchmark/RT threads via taskset"
+    else
+        add_warn "Asymmetric CPU clusters detected; no taskset (pin via sched_setaffinity)"
+    fi
 fi
 
 DEVFREQS=""
@@ -101,8 +112,8 @@ for df in /sys/class/devfreq/*; do
     dcur="$(read_first_line "$df/cur_freq")"
     DEVFREQS="${DEVFREQS:+$DEVFREQS; }${dname}(gov=${dgov},cur=${dcur})"
     case "$dgov" in
-        *ondemand*|*powersave*|*userspace*)
-            add_warn "devfreq '$dname' uses '$dgov' (memory/bus bandwidth variance risk)"
+        *ondemand*|*powersave*|*podgov*)
+            add_warn "devfreq '$dname' uses '$dgov' (memory/bus/GPU clock variance risk)"
             ;;
     esac
 done
@@ -120,6 +131,25 @@ for tz in /sys/class/thermal/thermal_zone*; do
         fi
     fi
 done
+
+USBFS_MB="$(read_first_line /sys/module/usbcore/parameters/usbfs_memory_mb)"
+RMEM_MAX="$(read_first_line /proc/sys/net/core/rmem_max)"
+WMEM_MAX="$(read_first_line /proc/sys/net/core/wmem_max)"
+TCP_IDLE="$(read_first_line /proc/sys/net/ipv4/tcp_slow_start_after_idle)"
+IO_SYSCTLS=""
+[ -n "$USBFS_MB" ] && IO_SYSCTLS="usbfs_memory_mb=${USBFS_MB}"
+[ -n "$RMEM_MAX" ] && IO_SYSCTLS="${IO_SYSCTLS:+$IO_SYSCTLS, }rmem_max=${RMEM_MAX}"
+[ -n "$WMEM_MAX" ] && IO_SYSCTLS="${IO_SYSCTLS:+$IO_SYSCTLS, }wmem_max=${WMEM_MAX}"
+[ -n "$TCP_IDLE" ] && IO_SYSCTLS="${IO_SYSCTLS:+$IO_SYSCTLS, }tcp_slow_start_after_idle=${TCP_IDLE}"
+if [ -n "$USBFS_MB" ] && [ "$USBFS_MB" -gt 0 ] 2>/dev/null && [ "$USBFS_MB" -lt 64 ] 2>/dev/null; then
+    add_warn "usbcore.usbfs_memory_mb=${USBFS_MB}MB (<64MB caps high-rate USB3 SDR/camera URBs)"
+fi
+if [ -n "$RMEM_MAX" ] && [ "$RMEM_MAX" -lt 1048576 ] 2>/dev/null; then
+    add_warn "net.core.rmem_max=${RMEM_MAX}B (<1MiB silently clamps SO_RCVBUF)"
+fi
+if [ -n "$WMEM_MAX" ] && [ "$WMEM_MAX" -lt 1048576 ] 2>/dev/null; then
+    add_warn "net.core.wmem_max=${WMEM_MAX}B (<1MiB silently clamps SO_SNDBUF)"
+fi
 
 if command -v vcgencmd >/dev/null 2>&1; then
     THROT="$(vcgencmd get_throttled 2>/dev/null || true)"
@@ -150,7 +180,8 @@ check_glob "fpga_mgr" "/sys/class/fpga_manager/fpga*"
 check_glob "rga_2d" "/dev/rga"
 check_glob "mpp_vpu" "/dev/mpp_service"
 check_glob "hailo_npu" "/dev/hailo*"
-check_glob "jetson_nvhost" "/dev/nvhost-ctrl"
+check_glob "jetson_gpu" "/dev/nvgpu/igpu*/ctrl"
+check_glob "jetson_nvhost" "/dev/nvhost-ctrl*"
 
 STORAGE=""
 for blk in /sys/block/*; do
@@ -160,13 +191,6 @@ for blk in /sys/block/*; do
         loop*|ram*|zram*) continue ;;
     esac
     STORAGE="${STORAGE:+$STORAGE, }$bname"
-done
-
-TOOLS=""
-for t in gcc clang rustc go perf cyclictest taskset v4l2-ctl iio_info objdump llvm-objdump; do
-    if command -v "$t" >/dev/null 2>&1; then
-        TOOLS="${TOOLS:+$TOOLS, }$t"
-    fi
 done
 
 if [ "$FORMAT" = "json" ]; then
@@ -186,6 +210,7 @@ if [ "$FORMAT" = "json" ]; then
     printf '  "cpufreq": "%s",\n' "$(json_escape "$POLICIES")"
     printf '  "devfreq": "%s",\n' "$(json_escape "$DEVFREQS")"
     printf '  "thermals": "%s",\n' "$(json_escape "$THERMALS")"
+    printf '  "io_sysctls": "%s",\n' "$(json_escape "$IO_SYSCTLS")"
     printf '  "hardware_subsystems": "%s",\n' "$(json_escape "$SUBSYSTEMS")"
     printf '  "block_devices": "%s",\n' "$(json_escape "$STORAGE")"
     printf '  "available_tools": "%s",\n' "$(json_escape "$TOOLS")"
@@ -202,6 +227,7 @@ else
     [ -n "$POLICIES" ] && printf -- '- **CPU Frequency Policies:** `%s`\n' "$POLICIES"
     [ -n "$DEVFREQS" ] && printf -- '- **Memory / Bus devfreq:** `%s`\n' "$DEVFREQS"
     [ -n "$THERMALS" ] && printf -- '- **Thermal Zones:** `%s`\n' "$THERMALS"
+    [ -n "$IO_SYSCTLS" ] && printf -- '- **I/O & Socket Sysctls:** `%s`\n' "$IO_SYSCTLS"
     [ -n "$SUBSYSTEMS" ] && printf -- '- **Detected Hardware Subsystems:** `%s`\n' "$SUBSYSTEMS"
     [ -n "$STORAGE" ] && printf -- '- **Block Storage:** `%s`\n' "$STORAGE"
     [ -n "$TOOLS" ] && printf -- '- **Detected Tools:** `%s`\n' "$TOOLS"
