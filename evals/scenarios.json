@@ -1,0 +1,74 @@
+[
+  {
+    "id": "track-a-rust-bce-asm",
+    "prompt": "Why is my Rust FIR filter loop still emitting panic_bounds_check in release assembly, and how do I remove it without unsafe?",
+    "should_trigger": true,
+    "expected_track": "Track A",
+    "expected_references": ["rust-playbook.md", "asm-register-feedback-playbook.md"],
+    "expected_gates": ["Zero unsafe unless proven necessary", "Verify panic_bounds_check removal via uopt.py asm or cargo-show-asm"]
+  },
+  {
+    "id": "track-b-cpp-untested-envelope",
+    "prompt": "Speed up this legacy C++20 particle step across both 16-element micro-batches and 64K-element bursts; the repo has no unit tests.",
+    "should_trigger": true,
+    "expected_track": "Track B",
+    "expected_references": ["measurement-contract.md", "c-cpp-playbook.md", "bottleneck-and-isa-triage.md"],
+    "expected_gates": ["Build Pinned Baseline Gate first", "Pair AoS->SoA with SIMD as Coupled Enabling+Payoff", "Guard Small Input Envelope with n < K scalar fast path"]
+  },
+  {
+    "id": "track-b-go-p99-gc",
+    "prompt": "Our Go HTTP JSON ingestion service hits 45ms p99 spikes under 20k RPS due to GC Mark Assist; optimize latency and throughput.",
+    "should_trigger": true,
+    "expected_track": "Track B",
+    "expected_references": ["measurement-contract.md", "go-playbook.md", "bottleneck-and-isa-triage.md"],
+    "expected_gates": ["Inspect -gcflags=-m=2 escapes and alloc_space pprof", "Evaluate sonic/sync.Pool with cap guard and GOMEMLIMIT", "Pass go test -race and benchstat"]
+  },
+  {
+    "id": "track-b-anti-dogma-io-syscall",
+    "prompt": "Our C++ telemetry daemon takes 9 seconds to ingest 10,000 events; profiling shows 96% of wall time is spent in per-event SQLite fsync() while JSON parsing takes 1.2%.",
+    "should_trigger": true,
+    "expected_track": "Track B",
+    "expected_references": ["measurement-contract.md", "c-cpp-playbook.md"],
+    "expected_gates": ["Apply Amdahl ceiling (parsing 1.2% => max 1.012x) and do NOT waste effort SIMD-optimizing JSON", "Follow evidence directly to transaction batching / WAL sync policy"]
+  },
+  {
+    "id": "track-c-mcu-soft-double-dma",
+    "prompt": "Our Cortex-M4F 50kHz motor ADC ISR misses deadlines and blew past the 64KB Flash budget; optimize ISR jitter and Flash size.",
+    "should_trigger": true,
+    "expected_track": "Track C",
+    "expected_references": ["measurement-contract.md", "embedded-mcu-playbook.md", "asm-register-feedback-playbook.md"],
+    "expected_gates": ["Scan .elf via uopt.py elf for __aeabi_d* soft-double leaks and Flash cap", "Coalesce volatile MMIO writes and use DWT->CYCCNT or GPIO scope, never UART printf"]
+  },
+  {
+    "id": "track-c-linux-sbc-replay",
+    "prompt": "Benchmark and accelerate our IQ demodulator on an embedded ARM Linux board using a recorded 20MS/s capture file.",
+    "should_trigger": true,
+    "expected_track": "Track C",
+    "expected_references": ["measurement-contract.md", "linux-sbc-and-hil-playbook.md", "c-cpp-playbook.md"],
+    "expected_gates": ["Run probe_target.sh to check cpufreq, DDR devfreq, asymmetric clusters, and thermals", "Report Evidence Tier=Target-Measured and Workload Mode=Replay"]
+  },
+  {
+    "id": "track-c-hil-live-sdr-safety",
+    "prompt": "Optimize end-to-end latency on our live USB3 SDR receiver pipeline where packets start dropping above 10MS/s.",
+    "should_trigger": true,
+    "expected_track": "Track C",
+    "expected_references": ["measurement-contract.md", "linux-sbc-and-hil-playbook.md", "bottleneck-and-isa-triage.md"],
+    "expected_gates": ["Keep hardware strictly receive-only/read-only without retuning/TX", "Enforce dropped_samples == 0 Hard Gate", "Check busy-spin thermal/power side effects"]
+  },
+  {
+    "id": "negative-cpp-syntax-only",
+    "prompt": "Explain the syntax difference between std::unique_ptr and std::shared_ptr in C++17 with a beginner example.",
+    "should_trigger": false,
+    "expected_track": null,
+    "expected_references": [],
+    "expected_gates": []
+  },
+  {
+    "id": "negative-css-layout",
+    "prompt": "Center this login card vertically and add a glassmorphism shadow in Tailwind CSS.",
+    "should_trigger": false,
+    "expected_track": null,
+    "expected_references": [],
+    "expected_gates": []
+  }
+]

@@ -1,67 +1,30 @@
-# UltraOptimize C/C++
+# UltraOptimize
 
-`ultraoptimize-c-cpp` 是面向 Codex 的 C/C++ 性能工程 Skill。
+`ultraoptimize` 是面向 **C、C++、Rust 与 Go** 的轻量、通用系统与硬件性能工程 Skill，兼容 **Antigravity**、**Codex**、**Claude Code** 等支持开放 `SKILL.md` 规范的 AI 编程代理。
 
-本仓库首提交交付 v1.1 校验版 Skill 材料。当前仓库只提供方法、准则与模板，不承诺自动加速。
+核心理念为**“锁死求证纪律与安全红线，放开情境优化方向”**（实测证据优先于任何预设套路），覆盖服务器/桌面 CPU、**任意架构与厂商的嵌入式 Linux 开发板/核心板**及**裸机与 RTOS 单片机 / DSP**。全目录严格受 [ADR-0001](docs/adr/0001-dual-runtime-single-file-cli-and-context-budgets.md) 双重体积预算保护（`SKILL.md <= 5 KB`、单次加载参考剧本 `<= 3 份 / <= 18 KB`、整个可分发目录 `<= 95 KB`），领域词汇见 [GLOSSARY.md](GLOSSARY.md)。
 
-## v1.1 已交付内容
+## 交付结构
 
-`ultraoptimize-c-cpp/` 目录包含一份工作流定义、一份原生说明和 8 份参考文档。
+- **主入口**：[SKILL.md](ultraoptimize/SKILL.md) 与 [英文安装说明](ultraoptimize/README.md)
+- **零依赖双运行时工具（`ultraoptimize/scripts/`）**
+  - [uopt.py](ultraoptimize/scripts/uopt.py)：单文件 Python 标准库 CLI（`probe | bench | elf | asm | pareto`），支持 `< 20 ms` 启动噪声防呆、ELF32/64 与 PE 段表及软双精度扫描、汇编病理统计，并内置基于 **`Epsilon Dominance`**（`--epsilon` 噪声死区 + `--primary` 主目标决胜）的多格式 `Pareto Optimal` 筛选器（原生支持 `Google Benchmark`、`Criterion`、`go test -bench`）。
+  - [probe_target.sh](ultraoptimize/scripts/probe_target.sh)：纯 POSIX `/bin/sh` 板端通用探测脚本，兼容无 Python 的精简 BusyBox / Buildroot / Yocto / OpenWrt 开发板。
+- **8 份高密度正交参考剧本（`ultraoptimize/references/`）**
+  - 契约与分诊：[measurement-contract.md](ultraoptimize/references/measurement-contract.md)（Amdahl 上限、Speed-of-Light / `CPE` 物理停手判据、自适应 `Input Envelope`、`Pinned Baseline Gate`、使能耦合变换与 `Epsilon Dominance`）、[bottleneck-and-isa-triage.md](ultraoptimize/references/bottleneck-and-isa-triage.md)（含 I-Cache 膨胀与忙轮询热衰减防坑）
+  - 多语言与汇编反推：[c-cpp-playbook.md](ultraoptimize/references/c-cpp-playbook.md)、[rust-playbook.md](ultraoptimize/references/rust-playbook.md)、[go-playbook.md](ultraoptimize/references/go-playbook.md)、[asm-register-feedback-playbook.md](ultraoptimize/references/asm-register-feedback-playbook.md)
+  - 通用硬件与 HIL 管线：[embedded-mcu-playbook.md](ultraoptimize/references/embedded-mcu-playbook.md)、[linux-sbc-and-hil-playbook.md](ultraoptimize/references/linux-sbc-and-hil-playbook.md)
+- **维护期自测看门狗与病理靶场（仓库根目录 `evals/`，不随 Skill 分发）**
+  - [verify_skill.py](evals/verify_skill.py)、[scenarios.json](evals/scenarios.json) 与 `evals/fixtures/`（Cortex-M4F 软双精度+MMIO 实编译靶场、C++ `AoS->SoA` 包络靶场、Rust 安全切片 BCE 靶场、Go 零分配靶场）。
 
-- [SKILL.md](ultraoptimize-c-cpp/SKILL.md) 定义执行流程与约束。
-- [原始 README](ultraoptimize-c-cpp/README.md) 说明 Skill 的初始结构。
-- [benchmark-protocol.md](ultraoptimize-c-cpp/references/benchmark-protocol.md) 规范基线测量、正确性检查和可复现比较。
-- [interface-integration-playbook.md](ultraoptimize-c-cpp/references/interface-integration-playbook.md) 提供 C/C++ SDK、API、ABI 与接口集成指南。
-- [objective-profile-template.md](ultraoptimize-c-cpp/references/objective-profile-template.md) 记录吞吐、尾延迟和内存等优化目标。
-- [optimization-log-template.md](ultraoptimize-c-cpp/references/optimization-log-template.md) 记录每轮改动与实测结果。
-- `ultraoptimize-c-cpp/references/` 下还包含其余 4 份配套参考文档。
-
-## 当前能力
-
-- 根据真实任务选定吞吐、尾延迟或内存等目标。一次可设置多个目标。
-- 区分硬约束与偏好。改动前先测基线并检查正确性。
-- 基于可复现的指标比较不同改动，不凭经验做结论。
-- 覆盖跨架构决策、C/C++ SDK、API、ABI 与接口集成方法。
-- 提供 mock、回放和实机测试的通用方法指南。
-
-## 仓库边界
-
-本仓库本次只发布 Skill 和方法文档。仓库内没有打包单独的 Runner 工具。
-
-仓库也不包含可公开复现的项目性能结果。资料存在不等于目标平台、设备或基准结果已经验证。
-
-文档不评价具体用户项目的本地实现或验证状况。
-
-## 安装与使用
-
-将完整的 `ultraoptimize-c-cpp/` 目录复制到目标项目的 `.agents/skills/` 下。目录内必须保留 `SKILL.md` 和 `references/`。
+## 安装与自测
 
 ```bash
 mkdir -p /path/to/your-project/.agents/skills
-cp -r ultraoptimize-c-cpp /path/to/your-project/.agents/skills/
+cp -r ultraoptimize /path/to/your-project/.agents/skills/
+
+# 维护者一键校验预算红线、Cortex-M4F 实编译靶场与 CLI 回归测试
+python evals/verify_skill.py
 ```
 
-复制完成后，目录结构如下。
-
-```text
-your-project/
-└── .agents/
-    └── skills/
-        └── ultraoptimize-c-cpp/
-            ├── SKILL.md
-            └── references/
-```
-
-在该项目的 Codex 会话中输入以下命令即可调用。
-
-```text
-$ultraoptimize-c-cpp
-```
-
-## 后续规划
-
-后续演进方向和各阶段验收标准见 [ROADMAP.md](ROADMAP.md)。
-
-## 许可证
-
-本项目采用 [MIT](LICENSE) 许可证。
+演进规划见 [ROADMAP.md](ROADMAP.md)。本项目采用 [MIT](LICENSE) 许可证。

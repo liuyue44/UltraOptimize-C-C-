@@ -1,45 +1,20 @@
 # ROADMAP
 
-本文档描述 `ultraoptimize-c-cpp` 在 v1.1 之后的演进计划。当前仓库只包含 Skill 文档与模板。下列阶段均为未来规划。
+本文档记录 `ultraoptimize` 的已完成架构收口与后续演进方向（核心术语以 [GLOSSARY.md](GLOSSARY.md) 为准）。
 
-[interface-integration-playbook.md](ultraoptimize-c-cpp/references/interface-integration-playbook.md) 已提供通用接口集成与 HIL 方法指南。后续工作围绕格式、轻量工具、平台适配和回归比较展开。仓库不建设重型评测平台。
+## 已完成基线
 
-## 阶段 1 统一可交换的基准任务与结果格式
+- **双重体积预算与 8 剧本正交收口**：按 [ADR-0001](docs/adr/0001-dual-runtime-single-file-cli-and-context-budgets.md) 将 `SKILL.md` 压入 `<= 5 KB`、14 份散落参考文档收口为 8 份高密度正交剧本（单次 `Execution Track` 加载 `<= 3 份 / <= 18 KB`），全分发目录控制在 `<= 95 KB`。
+- **正交实证模型与无单测安全闭环**：确立 `Evidence Tier`（`Cross-Built` / `Host-Simulated` / `Target-Measured`）× `Workload Mode`（`Synthetic` / `Replay` / `Live-IO`）正交矩阵，以及面向无现成单测遗留/嵌入式代码的 `Pinned Baseline Gate`。
+- **零依赖工具合一与原生基准直读**：合并为 `scripts/uopt.py`（`probe | bench | elf | asm | pareto`）+ `scripts/probe_target.sh`，内置 `< 20 ms` 启动噪声防呆并原生直读 `Google Benchmark`、`Criterion` 与 `go test -bench`。
+- **维护期自动看门狗**：在根目录 `evals/`（隔离于分发目录外）落地 [verify_skill.py](evals/verify_skill.py) 与 [scenarios.json](evals/scenarios.json)。
 
-本阶段计划整理统一的基准任务描述和结果记录格式。结果文件将保留版本、机器信息和编译设置。工作负载、正确性结论和性能指标也会一并记录。
+## 后续规划
 
-完成标准如下。
+### 阶段 1 可编译微靶场实跑基准集（可选扩展于 `evals/`）
 
-- 仓库提供明确的格式说明。字段涵盖版本、机器、编译设置、工作负载、正确性与指标。
-- 示例任务与示例结果能通过格式校验。示例内容不包含私有路径或特定项目数据。
-- [benchmark-protocol.md](ultraoptimize-c-cpp/references/benchmark-protocol.md) 与 [optimization-log-template.md](ultraoptimize-c-cpp/references/optimization-log-template.md) 完成对应字段对齐。
+在保持 `ultraoptimize/` 分发目录零膨胀前提下，于 `evals/` 下补充最小可编译 C / Rust / Go 微靶场源码，支持在开发机或远程开发板上实跑端到端 Agent 优化回归对比。
 
-## 阶段 2 提供轻量可选的基准执行工具
+### 阶段 2 跨 Git Worktree 同机交错回归对比
 
-本阶段计划增加轻量可选的本地执行脚本。脚本直接复用项目现有的构建与基准工具。用户按项目自选指标和门槛，不建重型平台。
-
-完成标准如下。
-
-- 用户也可不用该脚本。单独调用 `ultraoptimize-c-cpp` 的流程保持不变。
-- 脚本支持调用项目已有命令完成基线或对比运行。运行后会输出阶段 1 格式的结果文件。
-- 若正确性检查失败或未达门槛，脚本返回非零退出码。失败详情将保留在输出日志中。
-
-## 阶段 3 按需扩展多目标平台适配
-
-本阶段计划按项目需求补充多目标平台适配。目标范围包括 Windows x86-64、Windows ARM64 和嵌入式平台。结果记录将严格区分三类状态，分别标记交叉构建、目标机功能测试和性能实测。编译通过不代表完成实机验证。
-
-完成标准如下。
-
-- 每个新增目标平台文档都列出三项独立状态。文档分别定义交叉构建、目标机功能测试和性能实测的判定条件。
-- Windows x86-64、Windows ARM64 和嵌入式平台各自提供检查清单。清单说明工具链差异、依赖约束和常见风险。
-- 若任务只跑过 mock、回放或交叉构建，校验规则禁止标为性能实测完成。
-
-## 阶段 4 探索多方案比较与性能回归
-
-本阶段计划探索多方案比较方法。同时研究跨提交的性能回归识别规则。重点是用同一基线、工作负载和正确性约束比较方案，过滤无效改动。
-
-完成标准如下。
-
-- 提供多方案横向比较格式。报告可并列展示吞吐、尾延迟、内存占用与指标权衡。
-- 制定基本的性能回归规则。项目可为关键指标设定退化阈值。
-- 新增基于阶段 1 结果文件的对比示例。示例数据只用于说明格式，不代表真实项目成绩。
+为 `uopt.py bench` 增加可选的跨提交/分支自动对比辅助参数，在临时只读 Worktree 中自动构建基线与候选二进制并完成 ABBA 交错检验，进一步降低人工切换分支的摩擦。
