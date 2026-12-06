@@ -19,7 +19,7 @@ Check battle-tested crates (verifying `no_std`, MSRV, license, and binary bloat)
 
 - **Statistical microbenchmarks:** Use `criterion` or `divan` with `std::hint::black_box(...)` on inputs and outputs; `uopt.py pareto` ingests `target/criterion/.../new/estimates.json` natively.
 - **CPU & heap profiling:** Build with `[profile.profiling] inherits = "release" debug = 1`; run `cargo flamegraph --profile profiling` for CPU and `dhat` for heap allocation call stacks.
-- **Assembly & LLVM IR check:** Run `cargo asm --lib crate::hot_fn --rust` or `python scripts/uopt.py asm target/release/deps/... --symbol hot_fn` to spot residual `panic_bounds_check`, missed SIMD registers, or unexpected `memcpy` drops.
+- **Assembly & LLVM IR check:** Build with `--config 'profile.release.strip=false'` (if `strip = true` is set in `Cargo.toml`) and run `cargo asm --lib crate::hot_fn --rust` or `python scripts/uopt.py asm target/release/... --symbol hot_fn` to spot residual `panic_bounds_check`, missed SIMD registers, or unexpected `memcpy` drops.
 
 ## 3. Safe zero-cost & compiler-friendly idioms
 

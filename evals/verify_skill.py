@@ -137,13 +137,39 @@ def check_cli_and_fixtures() -> list[str]:
     errs: list[str] = []
     uopt_mod = _load_uopt_module()
 
-    # Regression 1: Tegra234 / Linux -EAGAIN sysfs read returning None in Python 3.10
+    # Regression 1: Tegra234 / Linux -EAGAIN sysfs read returning None + full mocked Linux cmd_probe (iio:device* colon split)
     with mock.patch.object(Path, "read_bytes", return_value=None):
         if uopt_mod._r1("/sys/class/thermal/thermal_zone7/temp") != "":
             errs.append("_r1 failed to return '' when Path.read_bytes() returns None (-EAGAIN)")
     with mock.patch.object(Path, "read_bytes", side_effect=BlockingIOError(11, "Resource temporarily unavailable")):
         if uopt_mod._r1("/sys/class/thermal/thermal_zone7/temp") != "":
             errs.append("_r1 failed on BlockingIOError")
+    with tempfile.TemporaryDirectory() as ltd:
+        lp_out = Path(ltd) / "linux_probe.json"
+        fake_sys = {
+            "/proc/device-tree/model": "NVIDIA Jetson AGX Orin",
+            "/sys/module/usbcore/parameters/usbfs_memory_mb": "16",
+            "/proc/sys/net/core/rmem_max": "180224",
+            "/sys/class/devfreq/17000000.ga10b/governor": "nvhost_podgov",
+            "/sys/class/devfreq/154c0000.nvjpg/governor": "userspace",
+        }
+        with (
+            mock.patch.object(uopt_mod.platform, "system", return_value="Linux"),
+            mock.patch.object(uopt_mod, "_tx", return_value="Processor : AArch64\nFeatures : fp asimd\n"),
+            mock.patch.object(uopt_mod, "_r1", side_effect=lambda p: fake_sys.get(str(p).replace("\\", "/"), "")),
+            mock.patch.object(
+                uopt_mod, "gg",
+                side_effect=lambda pat: (
+                    ["/sys/class/devfreq/17000000.ga10b", "/sys/class/devfreq/154c0000.nvjpg"]
+                    if "devfreq" in pat else (["/sys/bus/iio/devices/iio:device0"] if "iio:device" in pat else [])
+                ),
+            ),
+        ):
+            ns = mock.MagicMock(format="json", out=str(lp_out))
+            uopt_mod.cmd_probe(ns)
+            lpd = json.loads(lp_out.read_text(encoding="utf-8"))
+            if "iio" not in lpd.get("hardware_subsystems", []) or any("nvjpg" in w for w in lpd["warnings"]) or not any("ga10b" in w for w in lpd["warnings"]):
+                errs.append(f"Mocked Linux cmd_probe check failed: {lpd}")
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
@@ -167,17 +193,18 @@ def check_cli_and_fixtures() -> list[str]:
             if st["p50_ms"] < 20.0 and not bdata["warnings"]:
                 errs.append("Expected spawn-noise warning when p50_ms < 20 ms without --metric-regex")
 
-        # Regression 6: --pre-baseline / --pre-candidate hooks + --metric-regex + --format json --out
+        # Regression 6 + R2.2: --pre-* hooks + named --metric-regex + --metric -> direct uopt.py pareto --gate passthrough
         state_f = tmp / "daemon_state.txt"
-        pre_b = f'"{sys.executable}" -c "from pathlib import Path; Path(r\'{state_f}\').write_text(\'12.5\')"'
-        pre_c = f'"{sys.executable}" -c "from pathlib import Path; Path(r\'{state_f}\').write_text(\'4.0\')"'
-        run_d = f'"{sys.executable}" -c "from pathlib import Path; print(\'elapsed_ms=\' + Path(r\'{state_f}\').read_text())"'
+        pre_b = f'"{sys.executable}" -c "from pathlib import Path; Path(r\'{state_f}\').write_text(\'12.5 0\')"'
+        pre_c = f'"{sys.executable}" -c "from pathlib import Path; Path(r\'{state_f}\').write_text(\'4.0 0\')"'
+        run_d = f'"{sys.executable}" -c "from pathlib import Path; t,d=Path(r\'{state_f}\').read_text().split(); print(f\'elapsed_ms={{t}} drops={{d}}\')"'
         mr_out = tmp / "bench_mr.json"
         mr = _run_uopt(
             "bench", "--baseline-cmd", run_d, "--candidate-cmd", run_d,
             "--pre-baseline", pre_b, "--pre-candidate", pre_c,
-            "--metric-regex", r"elapsed_ms=([0-9.]+)",
-            "--warmup", "1", "--runs", "4", "--format", "json", "--out", str(mr_out),
+            "--metric-regex", r"elapsed_ms=([0-9.]+) drops=(?P<dropped_samples>\d+)",
+            "--metric", "b:flash_bytes=44332", "--metric", "c:flash_bytes=40944",
+            "--bytes-moved", "80000", "--warmup", "1", "--runs", "4", "--format", "json", "--out", str(mr_out),
         )
         if mr.returncode != 0:
             errs.append(f"bench --metric-regex/--pre-* failed: {mr.stderr}")
@@ -187,6 +214,14 @@ def check_cli_and_fixtures() -> list[str]:
                 errs.append(f"Unexpected --metric-regex bench output: {mrd}")
             if mrd["baseline"]["stats"]["p50_ms"] != 12.5 or mrd["candidate"]["stats"]["p50_ms"] != 4.0:
                 errs.append(f"Pre-hook state switch mismatch: {mrd}")
+            bp_res = {
+                c["name"]: c for c in json.loads(
+                    _run_uopt("pareto", str(mr_out), "--gate", "dropped_samples==0", "--primary", "latency_p50_ms", "--format", "json").stdout
+                )
+            }
+            cand_m = bp_res["Cand"]["metrics"]
+            if not bp_res["Cand"]["primary_best"] or "gb_per_s" not in cand_m or cand_m.get("flash_bytes") != 40944.0:
+                errs.append(f"bench -> pareto passthrough failed: {bp_res}")
 
         # ELF32 + Mach-O 64 + --out checks
         elf_path = tmp / "fw.elf"
@@ -242,18 +277,22 @@ def check_cli_and_fixtures() -> list[str]:
         ):
             errs.append(f"Raw objdump / ARMv7 NEON / Thumb-2 ASM counts inaccurate: {as_cnt}")
 
-        # Real Cortex-M4F compilation + Regression 4 (linked ET_EXEC ELF with nm -S --start-address/--stop-address)
+        # Real Cortex-M4F compilation + Regression 4 & R2.3 (linked ET_EXEC ELF slice + stripped ELF fast diagnosis)
         arm_gcc = shutil.which("arm-none-eabi-gcc")
         if arm_gcc:
-            asm_out, exec_out = tmp / "mcu_fixture.s", tmp / "mcu_fixture.elf"
+            asm_out, exec_out, strip_out = tmp / "mcu_fixture.s", tmp / "mcu_fixture.elf", tmp / "mcu_stripped.elf"
             c_src = FIXTURES / "mcu_soft_double_and_mmio.c"
             flags = ["-mcpu=cortex-m4", "-mthumb", "-mfpu=fpv4-sp-d16", "-mfloat-abi=hard", "-O2"]
             subprocess.run([arm_gcc, *flags, "-S", str(c_src), "-o", str(asm_out)], check=True)
             subprocess.run([arm_gcc, *flags, "-nostdlib", "-Wl,-e,isr_filter_good", str(c_src), "-lgcc", "-o", str(exec_out)], check=True)
+            subprocess.run([arm_gcc, *flags, "-nostdlib", "-Wl,-s,-e,isr_filter_good", str(c_src), "-lgcc", "-o", str(strip_out)], check=True)
             bad_asm = json.loads(_run_uopt("asm", str(asm_out), "--symbol", "isr_filter_bad", "--format", "json").stdout)["isr_filter_bad"]["counts"]
             good_elf_asm = json.loads(_run_uopt("asm", str(exec_out), "--symbol", "isr_filter_good", "--format", "json").stdout)["isr_filter_good"]["counts"]
             if bad_asm["soft_fp"] < 1 or good_elf_asm["soft_fp"] != 0 or good_elf_asm["simd"] != 0 or good_elf_asm["insns"] >= bad_asm["insns"]:
                 errs.append(f"Cortex-M4F codegen / ELF slice check failed: bad={bad_asm}, good_elf={good_elf_asm}")
+            st_res = _run_uopt("asm", str(strip_out), "--symbol", "isr_filter_good")
+            if st_res.returncode != 4 or "Stripped binary" not in st_res.stderr:
+                errs.append(f"Expected fast stripped-binary message on -Wl,-s ELF, got rc={st_res.returncode}, stderr={st_res.stderr!r}")
 
         # Regression 5: probe_target.sh via WSL /bin/sh when available
         if shutil.which("wsl"):

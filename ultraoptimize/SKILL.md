@@ -31,7 +31,7 @@ Optimize **C, C++, Rust, and Go** across cloud/desktop CPUs, Embedded Linux SoCs
 
 ## 3. CLI tools (`scripts/`, zero deps, `--format` `--out`)
 
-- `python scripts/uopt.py <probe|bench|elf|asm|pareto>` — `probe`; `bench` (`Hard Gate`+**ABBA**+`GB/s`, `--pre-*`, `--metric-regex`); `elf` (ELF/PE/Mach-O & `__aeabi_*`); `asm` (cross `e_machine`, `nm -S` slice, spill/SIMD/`panic_bounds_check`); `pareto` (`Epsilon Dominance`+risk margin).
+- `python scripts/uopt.py <probe|bench|elf|asm|pareto>` — `probe`; `bench` (`Hard Gate`+**ABBA**+`GB/s`, `--pre-*`, `--metric-regex`/`--metric`); `elf` (ELF/PE/Mach-O & `__aeabi_*`); `asm` (cross `e_machine`, `nm -S` slice, spill/SIMD/`panic_bounds_check`); `pareto` (`Epsilon Dominance`+risk margin).
 - `sh scripts/probe_target.sh [--json]` — POSIX `/bin/sh` probe (`tr -d '\r'` via SSH).
 
 ## 4. Reference router (pick `<= 3`)
